@@ -1,0 +1,730 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>癒やしの脳トレブロック崩し - Healing Brick Breaker</title>
+    <!-- Tailwind CSS for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            background-color: #052e16; /* 目に優しい最も深い森の緑 */
+            color: #f0fdf4;
+            font-family: 'Hiragino Maru Gothic ProN', 'Comic Sans MS', sans-serif;
+            overflow: hidden;
+            touch-action: none;
+        }
+        canvas {
+            /* 森林浴をイメージした目に優しく明るすぎないグラデーション */
+            background: radial-gradient(circle, #14532d 0%, #022c22 100%);
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
+            border: 5px solid #16a34a;
+        }
+        /* ボタンや文字の視認性を高める太字スタイル */
+        .bold-text {
+            font-weight: 800;
+        }
+    </style>
+</head>
+<body class="flex flex-col items-center justify-center min-h-screen p-2 md:p-4">
+
+    <!-- ゲームのメインコンテナ -->
+    <div class="w-full max-w-lg flex flex-col items-center">
+
+        <!-- ヘッダー / スコア・回復表示 -->
+        <div class="w-full bg-emerald-900/90 backdrop-blur-sm rounded-2xl p-3 mb-3 shadow-lg border-2 border-emerald-600 flex justify-between items-center px-4">
+            <div>
+                <h1 id="uiTitle" class="text-xl font-black tracking-wider text-emerald-300">🍃 癒やしの脳トレ</h1>
+                <p id="uiSubtitle" class="text-[10px] font-bold text-emerald-400">水琴窟としおどしの音色にのせて</p>
+            </div>
+            <div class="flex gap-2">
+                <div class="text-center bg-emerald-950/80 px-2 py-1 rounded-lg border border-emerald-700">
+                    <span id="uiScoreLabel" class="block text-[8px] font-bold text-emerald-400">とくてん</span>
+                    <span id="scoreVal" class="text-base font-extrabold text-emerald-300">0</span>
+                </div>
+                <div class="text-center bg-emerald-950/80 px-2 py-1 rounded-lg border border-emerald-700">
+                    <span id="uiHeartLabel" class="block text-[8px] font-bold text-emerald-400">おてつき</span>
+                    <span id="livesContainer" class="text-base flex gap-0.5 text-rose-400 font-extrabold">🟢🟢🟢</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- ゲーム画面キャンバス -->
+        <div class="relative w-full aspect-[4/3] rounded-2xl overflow-hidden">
+            <canvas id="gameCanvas" class="w-full h-full block rounded-2xl"></canvas>
+
+            <!-- スタート・ポーズ・ゲームオーバーのオーバーレイ -->
+            <div id="overlay" class="absolute inset-0 bg-emerald-950/90 backdrop-blur-sm flex flex-col items-center justify-center text-center p-6 transition-opacity duration-300">
+                <div class="bg-emerald-900/95 rounded-3xl p-6 shadow-2xl border-4 border-emerald-500 max-w-xs transform scale-100 transition-transform">
+                    <h2 id="overlayTitle" class="text-2xl font-black text-emerald-300 mb-2">
+                        やすらぎブロック崩し
+                    </h2>
+                    <p id="overlayDesc" class="text-xs font-bold text-emerald-100 mb-6 leading-relaxed">
+                        心落ち着く和風の音。スピードはのんびり、何度でもその場でやり直せます。
+                    </p>
+                    <button id="startBtn" class="w-full py-3 bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-400 hover:to-green-500 text-white font-black text-base rounded-2xl shadow-lg border-b-4 border-emerald-800 transform active:translate-y-1 active:border-b-0 transition-all duration-75">
+                        スタートする
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 下部操作ボタン＆ヒント -->
+        <div class="w-full mt-3 flex justify-between items-center text-xs font-black text-emerald-100 bg-emerald-900/50 px-4 py-2 rounded-xl border border-emerald-800">
+            <span id="uiControlHint">💻マウスをうごかす / 📱画面をなぞる</span>
+            <!-- 休憩ボタン（一時停止） -->
+            <button id="pauseBtn" class="px-4 py-1 bg-emerald-800 hover:bg-emerald-700 border border-emerald-600 rounded-lg text-emerald-200 hover:text-white transition">
+                ⏸ <span id="uiPauseBtnLabel">ちょっと休憩</span>
+            </button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const overlay = document.getElementById('overlay');
+        const overlayTitle = document.getElementById('overlayTitle');
+        const overlayDesc = document.getElementById('overlayDesc');
+        const startBtn = document.getElementById('startBtn');
+        const scoreVal = document.getElementById('scoreVal');
+        const livesContainer = document.getElementById('livesContainer');
+        const pauseBtn = document.getElementById('pauseBtn');
+
+        // ゲームステート
+        let score = 0;
+        let lives = 3;
+        let gameState = 'START'; // 'START', 'PLAYING', 'PAUSED', 'GAMEOVER', 'WIN'
+
+        // テキスト情報を日本語専用に整理
+        function updateOverlayText() {
+            const data = {
+                title: "🍃 癒やしの脳トレ",
+                subtitle: "水琴窟としおどしの音色にのせて",
+                score: "とくてん",
+                heart: "おてつき",
+                hint: "💻マウス移動 / 📱画面をなぞる",
+                pause: "ちょっと休憩",
+                resume: "ゲームにもどる",
+                startTitle: "やすらぎブロック崩し",
+                startDesc: "心落ち着く和風の音。スピードはのんびり、何度でもその場でやり直せます。",
+                startBtn: "はじめる 🌸",
+                clearTitle: "🌸 おめでとうございます 🌸",
+                clearDesc: "お見事です！すべてのブロックがきれいになりました。心も晴れやかですね。",
+                clearBtn: "もう一度あそぶ",
+                overTitle: "ひと休みしましょう",
+                overDesc: "大丈夫です。壊したブロックはそのままで、つづきから何回でも遊べますよ。",
+                overBtn: "つづきから遊ぶ 🍃"
+            };
+
+            document.getElementById('uiTitle').textContent = data.title;
+            document.getElementById('uiSubtitle').textContent = data.subtitle;
+            document.getElementById('uiScoreLabel').textContent = data.score;
+            document.getElementById('uiHeartLabel').textContent = data.heart;
+            document.getElementById('uiControlHint').innerHTML = data.hint;
+            
+            // 一時停止ボタンテキスト
+            if (gameState === 'PLAYING') {
+                pauseBtn.innerHTML = `⏸ <span>${data.pause}</span>`;
+            } else if (gameState === 'PAUSED') {
+                pauseBtn.innerHTML = `▶️ <span>${data.resume}</span>`;
+            } else {
+                pauseBtn.innerHTML = `⏸ <span>${data.pause}</span>`;
+            }
+
+            // オーバーレイのテキスト
+            if (gameState === 'START') {
+                overlayTitle.textContent = data.startTitle;
+                overlayDesc.textContent = data.startDesc;
+                startBtn.textContent = data.startBtn;
+            } else if (gameState === 'WIN') {
+                overlayTitle.textContent = data.clearTitle;
+                overlayDesc.textContent = data.clearDesc;
+                startBtn.textContent = data.clearBtn;
+            } else if (gameState === 'GAMEOVER') {
+                overlayTitle.textContent = data.overTitle;
+                overlayDesc.textContent = data.overDesc;
+                startBtn.textContent = data.overBtn;
+            }
+        }
+
+        // 解像度対応設定 (Canvasの実サイズ)
+        const BASE_WIDTH = 800;
+        const BASE_HEIGHT = 600;
+        canvas.width = BASE_WIDTH;
+        canvas.height = BASE_HEIGHT;
+
+        // 音声システム (Web Audio API で和風ヒーリング楽器を再現)
+        let audioCtx = null;
+        function initAudio() {
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+        }
+
+        function playSound(type) {
+            if (!audioCtx) return;
+            // ユーザー設定により音声を有効化
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+            try {
+                const now = audioCtx.currentTime;
+
+                if (type === 'hit_brick') {
+                    // 水琴窟の「ポチャアン…」という深い響き
+                    // 倍音を含む複数のサイン波で澄んだ水滴の反響を作る
+                    const freqs = [880, 1320, 1760]; // 澄んだAコード
+                    freqs.forEach((f, i) => {
+                        const osc = audioCtx.createOscillator();
+                        const gain = audioCtx.createGain();
+                        osc.connect(gain);
+                        gain.connect(audioCtx.destination);
+                        
+                        osc.type = 'sine';
+                        osc.frequency.setValueAtTime(f, now + (i * 0.01)); // 少しずらして反響
+                        gain.gain.setValueAtTime(0.04 / (i + 1), now);
+                        // 長いディレイのある減衰
+                        gain.gain.exponentialRampToValueAtTime(0.001, now + 1.2);
+                        
+                        osc.start(now);
+                        osc.stop(now + 1.3);
+                    });
+                } else if (type === 'hit_paddle') {
+                    // ししおどしの「コーン…」という、竹が石を打つ乾いた低音
+                    const osc = audioCtx.createOscillator();
+                    const gain = audioCtx.createGain();
+                    osc.connect(gain);
+                    gain.connect(audioCtx.destination);
+
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(220, now);
+                    osc.frequency.exponentialRampToValueAtTime(140, now + 0.15); // 音程が少し下がる
+                    
+                    gain.gain.setValueAtTime(0.15, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+
+                    osc.start(now);
+                    osc.stop(now + 0.35);
+                } else if (type === 'win') {
+                    // お琴の優雅なアルペジオ (宮調式ペンタトニック: C4, D4, E4, G4, A4, C5)
+                    const scale = [261.63, 293.66, 329.63, 392.00, 440.00, 523.25];
+                    scale.forEach((freq, idx) => {
+                        const osc = audioCtx.createOscillator();
+                        const gain = audioCtx.createGain();
+                        osc.connect(gain);
+                        gain.connect(audioCtx.destination);
+                        
+                        osc.type = 'triangle';
+                        osc.frequency.setValueAtTime(freq, now + idx * 0.12);
+                        gain.gain.setValueAtTime(0.08, now + idx * 0.12);
+                        gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.12 + 0.8);
+                        
+                        osc.start(now + idx * 0.12);
+                        osc.stop(now + idx * 0.12 + 0.9);
+                    });
+                } else if (type === 'miss') {
+                    // 低く静かな和太鼓「ドン…」
+                    const osc = audioCtx.createOscillator();
+                    const gain = audioCtx.createGain();
+                    osc.connect(gain);
+                    gain.connect(audioCtx.destination);
+
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(90, now);
+                    osc.frequency.linearRampToValueAtTime(30, now + 0.4);
+                    
+                    gain.gain.setValueAtTime(0.3, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
+
+                    osc.start(now);
+                    osc.stop(now + 0.7);
+                }
+            } catch (e) {
+                console.log('Audio Context error: ', e);
+            }
+        }
+
+        // 入院患者向け：パドル（鳥居）の幅を180pxとかなり広めにして当てやすく
+        const paddle = {
+            width: 180,
+            height: 22,
+            x: (BASE_WIDTH - 180) / 2,
+            y: BASE_HEIGHT - 45,
+            speed: 14,
+            color: '#dc2626', // 朱塗りの鳥居をイメージした上品な赤
+            isDragging: false
+        };
+
+        // 入院患者向け：ボールスピードを極めてゆっくり(4)にして、目で追う負担を最小限に
+        const ball = {
+            x: BASE_WIDTH / 2,
+            y: BASE_HEIGHT - 70,
+            radius: 12, // ボールも見やすいよう大きく
+            dx: 3,
+            dy: -3,
+            speed: 4,
+            color: '#f43f5e' // 優しく映える桜ピンク
+        };
+
+        // ブロックの設定（森林をイメージした優しいグラデーション）
+        const brickRowCount = 4;
+        const brickColumnCount = 8;
+        const brickPadding = 12;
+        const brickOffsetTop = 75;
+        const brickOffsetLeft = 35;
+        const brickWidth = (BASE_WIDTH - (brickOffsetLeft * 2) - (brickPadding * (brickColumnCount - 1))) / brickColumnCount;
+        const brickHeight = 26;
+
+        // 目が疲れにくい、静かで美しい新緑と若葉の緑色
+        const brickColors = ['#15803d', '#16a34a', '#22c55e', '#4ade80'];
+
+        let bricks = [];
+        function initBricks() {
+            bricks = [];
+            for (let c = 0; c < brickColumnCount; c++) {
+                bricks[c] = [];
+                for (let r = 0; r < brickRowCount; r++) {
+                    bricks[c][r] = { x: 0, y: 0, status: 1, color: brickColors[r % brickColors.length] };
+                }
+            }
+        }
+
+        // 桜の舞い散る風情溢れるパーティクルシステム
+        let particles = [];
+        let backgroundPetals = []; // 背景で常に舞い散る美しい桜吹雪
+
+        function initBackgroundPetals() {
+            backgroundPetals = [];
+            for (let i = 0; i < 20; i++) {
+                backgroundPetals.push({
+                    x: Math.random() * BASE_WIDTH,
+                    y: Math.random() * BASE_HEIGHT,
+                    r: Math.random() * 5 + 3,
+                    d: Math.random() * BASE_WIDTH,
+                    speed: Math.random() * 0.8 + 0.3,
+                    angle: Math.random() * 360
+                });
+            }
+        }
+
+        function createParticles(x, y, color) {
+            // 優しく散るように控えめの速度と数
+            for (let i = 0; i < 6; i++) {
+                particles.push({
+                    x: x,
+                    y: y,
+                    vx: (Math.random() - 0.5) * 3,
+                    vy: (Math.random() - 0.5) * 3,
+                    radius: Math.random() * 3 + 3,
+                    alpha: 1,
+                    decay: Math.random() * 0.02 + 0.015,
+                    color: color
+                });
+            }
+        }
+
+        function updateParticles() {
+            // 背景の桜吹雪
+            backgroundPetals.forEach(p => {
+                p.y += p.speed;
+                p.x += Math.sin(p.angle) * 0.3;
+                p.angle += 0.01;
+                if (p.y > BASE_HEIGHT) {
+                    p.y = -10;
+                    p.x = Math.random() * BASE_WIDTH;
+                }
+            });
+
+            // 破壊パーティクル
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.x += p.vx;
+                p.y += p.vy;
+                p.alpha -= p.decay;
+                if (p.alpha <= 0) {
+                    particles.splice(i, 1);
+                }
+            }
+        }
+
+        function drawParticles() {
+            // 背景の桜を描画
+            backgroundPetals.forEach(p => {
+                ctx.save();
+                ctx.fillStyle = 'rgba(244, 63, 94, 0.25)'; // 淡いピンク
+                ctx.beginPath();
+                ctx.ellipse(p.x, p.y, p.r, p.r * 1.5, Math.PI / 4, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            });
+
+            // 破壊エフェクトの描画
+            particles.forEach(p => {
+                ctx.save();
+                ctx.globalAlpha = p.alpha;
+                ctx.fillStyle = p.color;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            });
+        }
+
+        // 操作系：寝ている時でもどこでも指を置くだけでパドルが静かに追従するおもてなし仕様
+        let rightPressed = false;
+        let leftPressed = false;
+
+        document.addEventListener('keydown', keyDownHandler, false);
+        document.addEventListener('keyup', keyUpHandler, false);
+        document.addEventListener('mousemove', mouseMoveHandler, false);
+
+        canvas.addEventListener('touchstart', touchHandler, { passive: false });
+        canvas.addEventListener('touchmove', touchHandler, { passive: false });
+        canvas.addEventListener('touchend', touchEndHandler, { passive: false });
+
+        function keyDownHandler(e) {
+            if (e.key === 'Right' || e.key === 'ArrowRight') rightPressed = true;
+            else if (e.key === 'Left' || e.key === 'ArrowLeft') leftPressed = true;
+        }
+
+        function keyUpHandler(e) {
+            if (e.key === 'Right' || e.key === 'ArrowRight') rightPressed = false;
+            else if (e.key === 'Left' || e.key === 'ArrowLeft') leftPressed = false;
+        }
+
+        function getCanvasX(clientX) {
+            const rect = canvas.getBoundingClientRect();
+            const scaleX = canvas.width / rect.width;
+            return (clientX - rect.left) * scaleX;
+        }
+
+        function mouseMoveHandler(e) {
+            if (gameState !== 'PLAYING') return;
+            const relativeX = getCanvasX(e.clientX);
+            if (relativeX > 0 && relativeX < canvas.width) {
+                // 急激に移動せず、スムーズについてくるフィルター処理（目への刺激低減）
+                paddle.x += (relativeX - paddle.width / 2 - paddle.x) * 0.15;
+                keepPaddleInBounds();
+            }
+        }
+
+        function touchHandler(e) {
+            if (gameState !== 'PLAYING') return;
+            e.preventDefault();
+            const relativeX = getCanvasX(e.touches[0].clientX);
+            // 画面全体のどこを触っても、パドルがその横軸に向けてじんわりと動く優しい追従設計
+            paddle.x += (relativeX - paddle.width / 2 - paddle.x) * 0.15;
+            keepPaddleInBounds();
+        }
+
+        function touchEndHandler(e) {
+            // フィールフリー
+        }
+
+        function keepPaddleInBounds() {
+            if (paddle.x < 0) paddle.x = 0;
+            else if (paddle.x + paddle.width > canvas.width) paddle.x = canvas.width - paddle.width;
+        }
+
+        // 衝突検知
+        function collisionDetection() {
+            let activeBricks = 0;
+            for (let c = 0; c < brickColumnCount; c++) {
+                for (let r = 0; r < brickRowCount; r++) {
+                    const b = bricks[c][r];
+                    if (b.status === 1) {
+                        activeBricks++;
+                        if (ball.x + ball.radius > b.x && 
+                            ball.x - ball.radius < b.x + brickWidth && 
+                            ball.y + ball.radius > b.y && 
+                            ball.y - ball.radius < b.y + brickHeight) {
+                            
+                            ball.dy = -ball.dy;
+                            b.status = 0;
+                            score += 10;
+                            scoreVal.textContent = score;
+
+                            playSound('hit_brick');
+                            createParticles(b.x + brickWidth / 2, b.y + brickHeight / 2, b.color);
+                        }
+                    }
+                }
+            }
+
+            if (activeBricks === 0 && gameState === 'PLAYING') {
+                gameState = 'WIN';
+                playSound('win');
+                updateOverlayText();
+                showOverlay();
+            }
+        }
+
+        // 背景の富士山（稜線をハッキリと表現した美しいシルエット）
+        function drawFuji() {
+            ctx.save();
+            // 空の最下部を少し淡くし、山の稜線をくっきりと際立たせる
+            ctx.fillStyle = 'rgba(22, 101, 52, 0.4)';
+            ctx.beginPath();
+            ctx.arc(BASE_WIDTH / 2, BASE_HEIGHT + 200, 400, 0, Math.PI, true);
+            ctx.fill();
+
+            // 富士山の本体
+            ctx.beginPath();
+            ctx.moveTo(BASE_WIDTH / 2 - 250, BASE_HEIGHT - 30); // 左裾野
+            ctx.quadraticCurveTo(BASE_WIDTH / 2 - 80, BASE_HEIGHT - 130, BASE_WIDTH / 2 - 40, BASE_HEIGHT - 170); // 左斜面
+            ctx.lineTo(BASE_WIDTH / 2 + 40, BASE_HEIGHT - 170); // 山頂 of 平らな部分
+            ctx.quadraticCurveTo(BASE_WIDTH / 2 + 80, BASE_HEIGHT - 130, BASE_WIDTH / 2 + 250, BASE_HEIGHT - 30); // 右斜面
+            ctx.closePath();
+            // 暗い森の緑（コントラスト比が高くはっきり見える）
+            ctx.fillStyle = '#022c22';
+            ctx.fill();
+
+            // 富士山の「白い雪冠」（分かりやすく少し太めに雪を描写）
+            ctx.beginPath();
+            ctx.moveTo(BASE_WIDTH / 2 - 40, BASE_HEIGHT - 170);
+            ctx.lineTo(BASE_WIDTH / 2 + 40, BASE_HEIGHT - 170);
+            ctx.quadraticCurveTo(BASE_WIDTH / 2 + 55, BASE_HEIGHT - 145, BASE_WIDTH / 2 + 50, BASE_HEIGHT - 140);
+            // ギザギザ模様
+            ctx.lineTo(BASE_WIDTH / 2 + 25, BASE_HEIGHT - 130);
+            ctx.lineTo(BASE_WIDTH / 2 + 10, BASE_HEIGHT - 145);
+            ctx.lineTo(BASE_WIDTH / 2 - 10, BASE_HEIGHT - 135);
+            ctx.lineTo(BASE_WIDTH / 2 - 25, BASE_HEIGHT - 145);
+            ctx.lineTo(BASE_WIDTH / 2 - 50, BASE_HEIGHT - 140);
+            ctx.quadraticCurveTo(BASE_WIDTH / 2 - 55, BASE_HEIGHT - 145, BASE_WIDTH / 2 - 40, BASE_HEIGHT - 170);
+            ctx.closePath();
+            ctx.fillStyle = '#f0fdf4'; // 目に優しい和紙のような明るい白
+            ctx.fill();
+
+            // 満月 (富士山の斜めに浮かび、明るくおだやかに夜を照らす)
+            ctx.beginPath();
+            ctx.arc(BASE_WIDTH / 2 + 150, BASE_HEIGHT - 260, 45, 0, Math.PI * 2);
+            ctx.fillStyle = '#fef08a'; // やわらかい黄色
+            ctx.shadowBlur = 30;
+            ctx.shadowColor = '#fef08a';
+            ctx.fill();
+            ctx.shadowBlur = 0; // リセット
+            ctx.restore();
+        }
+
+        // 桜ボールの描画（5枚の花びらをデフォルメした美しい桜型）
+        function drawBall() {
+            ctx.save();
+            ctx.translate(ball.x, ball.y);
+            
+            // 桜の花びらをイメージした和のボール
+            ctx.fillStyle = ball.color;
+            ctx.shadowBlur = 12;
+            ctx.shadowColor = ball.color;
+            
+            // 花びらを描いて可愛らしく
+            for (let i = 0; i < 5; i++) {
+                ctx.rotate((Math.PI * 2) / 5);
+                ctx.beginPath();
+                ctx.ellipse(0, -ball.radius * 0.7, ball.radius * 0.6, ball.radius * 0.9, 0, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // 中心（しべ）
+            ctx.beginPath();
+            ctx.arc(0, 0, ball.radius * 0.4, 0, Math.PI * 2);
+            ctx.fillStyle = '#ffffff';
+            ctx.fill();
+
+            ctx.restore();
+        }
+
+        // パドル（朱塗りの美しい「鳥居」をイメージしたデザイン）
+        function drawPaddle() {
+            ctx.save();
+            
+            // 鳥居の上の笠木（大きく緩やかな反りのある赤い木）
+            ctx.fillStyle = paddle.color;
+            ctx.shadowBlur = 10;
+            ctx.shadowColor = paddle.color;
+            ctx.beginPath();
+            // 上部の反り
+            ctx.moveTo(paddle.x, paddle.y);
+            ctx.quadraticCurveTo(paddle.x + paddle.width/2, paddle.y + 4, paddle.x + paddle.width, paddle.y);
+            ctx.lineTo(paddle.x + paddle.width, paddle.y + 12);
+            ctx.quadraticCurveTo(paddle.x + paddle.width/2, paddle.y + 16, paddle.x, paddle.y + 12);
+            ctx.closePath();
+            ctx.fill();
+
+            // 鳥居の柱（両脇）
+            ctx.fillStyle = '#b91c1c'; // 少し濃い赤
+            ctx.fillRect(paddle.x + 25, paddle.y + 12, 12, paddle.height - 12);
+            ctx.fillRect(paddle.x + paddle.width - 37, paddle.y + 12, 12, paddle.height - 12);
+
+            // 額（真ん中の黒い飾り板）
+            ctx.fillStyle = '#1e293b';
+            ctx.fillRect(paddle.x + paddle.width/2 - 12, paddle.y + 8, 24, 10);
+
+            ctx.restore();
+        }
+
+        // ブロックの描画（森林浴を思わせる、落ち着きのあるデザイン）
+        function drawBricks() {
+            for (let c = 0; c < brickColumnCount; c++) {
+                for (let r = 0; r < brickRowCount; r++) {
+                    if (bricks[c][r].status === 1) {
+                        const brickX = (c * (brickWidth + brickPadding)) + brickOffsetLeft;
+                        const brickY = (r * (brickHeight + brickPadding)) + brickOffsetTop;
+                        bricks[c][r].x = brickX;
+                        bricks[c][r].y = brickY;
+                        
+                        ctx.save();
+                        // 目の負担にならない丸み
+                        ctx.beginPath();
+                        ctx.roundRect(brickX, brickY, brickWidth, brickHeight, 6);
+                        ctx.fillStyle = bricks[c][r].color;
+                        ctx.fill();
+                        
+                        // うるおいを感じるツヤ（細いハイライト）
+                        ctx.beginPath();
+                        ctx.roundRect(brickX + 2, brickY + 2, brickWidth - 4, 4, 2);
+                        ctx.fillStyle = 'rgba(255, 255, 255, 0.15)';
+                        ctx.fill();
+                        
+                        ctx.restore();
+                    }
+                }
+            }
+        }
+
+        function updateLivesUI() {
+            // おてつき（優しいグリーンの丸。赤いハートよりも穏やかな安心感を演出）
+            livesContainer.textContent = '🟢'.repeat(lives) + '⚪'.repeat(3 - Math.max(0, lives));
+        }
+
+        // 画面のリフレッシュ＆リセット
+        function resetBallAndPaddle() {
+            ball.x = BASE_WIDTH / 2;
+            ball.y = BASE_HEIGHT - 80;
+            // 心地よく打ち返せるよう、打ち出し角度を緩やかに
+            ball.dx = (Math.random() * 2 - 1) + (Math.random() > 0.5 ? 2.2 : -2.2);
+            ball.dy = -ball.speed;
+            paddle.x = (BASE_WIDTH - paddle.width) / 2;
+        }
+
+        // メインアップデート・ループ
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // 背景と装飾
+            drawFuji();
+            drawParticles();
+            
+            // ゲーム要素
+            drawBricks();
+            drawBall();
+            drawPaddle();
+
+            if (gameState === 'PLAYING') {
+                collisionDetection();
+                updateParticles();
+
+                // 左右の壁
+                if (ball.x + ball.dx > canvas.width - ball.radius || ball.x + ball.dx < ball.radius) {
+                    ball.dx = -ball.dx;
+                }
+                // 天井の壁
+                if (ball.y + ball.dy < ball.radius) {
+                    ball.dy = -ball.dy;
+                } 
+                // パドルの上、および落下判定
+                else if (ball.y + ball.dy > canvas.height - ball.radius - 40) {
+                    if (ball.x > paddle.x && ball.x < paddle.x + paddle.width) {
+                        playSound('hit_paddle');
+                        // 当たった場所によってマイルドに跳ね返る（急な角度を防止）
+                        let hitPoint = (ball.x - (paddle.x + paddle.width / 2)) / (paddle.width / 2);
+                        ball.dx = hitPoint * ball.speed * 0.9;
+                        ball.dy = -Math.sqrt(Math.abs(ball.speed * ball.speed - ball.dx * ball.dx));
+                    } 
+                    // ボールが下部に落下した時（おてつき）
+                    else if (ball.y + ball.dy > canvas.height - ball.radius) {
+                        lives--;
+                        updateLivesUI();
+                        playSound('miss');
+                        createParticles(ball.x, ball.y, ball.color);
+
+                        if (lives <= 0) {
+                            // 長期入院の方向けに、「最初から」ではなく、壊したブロックはそのままで何度でも続けられる仕様
+                            gameState = 'GAMEOVER';
+                            updateOverlayText();
+                            showOverlay();
+                        } else {
+                            resetBallAndPaddle();
+                        }
+                    }
+                }
+
+                // キーボードのゆっくりした移動補正
+                if (rightPressed && paddle.x < canvas.width - paddle.width) {
+                    paddle.x += paddle.speed;
+                } else if (leftPressed && paddle.x > 0) {
+                    paddle.x -= paddle.speed;
+                }
+
+                ball.x += ball.dx;
+                ball.y += ball.dy;
+            }
+
+            requestAnimationFrame(draw);
+        }
+
+        function showOverlay() {
+            overlay.classList.remove('opacity-0', 'pointer-events-none');
+        }
+
+        function hideOverlay() {
+            overlay.classList.add('opacity-0', 'pointer-events-none');
+        }
+
+        // ゲームスタート・リトライ処理
+        function startGame() {
+            initAudio(); // 最初のインタラクションでAudioContextを起動
+            hideOverlay();
+            
+            if (gameState === 'GAMEOVER') {
+                // 復活の場合：壊したブロックはそのままで、ライフのみリセットして続きを遊べる
+                lives = 3;
+                updateLivesUI();
+                resetBallAndPaddle();
+            } else {
+                // 新規スタート時
+                score = 0;
+                scoreVal.textContent = score;
+                lives = 3;
+                updateLivesUI();
+                initBricks();
+                resetBallAndPaddle();
+            }
+            gameState = 'PLAYING';
+            updateOverlayText();
+        }
+
+        // 一時停止ボタン
+        pauseBtn.addEventListener('click', () => {
+            initAudio();
+            if (gameState === 'PLAYING') {
+                gameState = 'PAUSED';
+                updateOverlayText();
+                showOverlay();
+            } else if (gameState === 'PAUSED') {
+                hideOverlay();
+                gameState = 'PLAYING';
+                updateOverlayText();
+            }
+        });
+
+        startBtn.addEventListener('click', startGame);
+
+        // 初期セットアップ
+        initBricks();
+        initBackgroundPetals();
+        updateLivesUI();
+        updateOverlayText();
+        draw(); // アニメーション開始
+    </script>
+</body>
+</html>
